@@ -1,5 +1,7 @@
 name: Rakit APK
 on: [push, workflow_dispatch]
+permissions:
+  contents: write
 jobs:
   apk:
     runs-on: ubuntu-latest
@@ -16,7 +18,9 @@ jobs:
           sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/>\n    <application|; s|android:label="dompetku"|android:label="DompetKu"|' $f
       - run: flutter pub get
       - run: flutter build apk --release
-      - uses: actions/upload-artifact@v4
-        with:
-          name: DompetKu-APK
-          path: build/app/outputs/flutter-apk/app-release.apk
+      - name: Terbitkan APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp build/app/outputs/flutter-apk/app-release.apk DompetKu.apk
+          gh release create v${{ github.run_number }} DompetKu.apk --title "DompetKu v${{ github.run_number }}" --notes "APK DompetKu" --latest
