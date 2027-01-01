@@ -17,7 +17,7 @@ String rp(num n) => '${n < 0 ? '-' : ''}Rp${n.abs().toInt().toString().replaceAl
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await Supabase.initialize(url: 'https://hepqtptadmxqdnzzutca.supabase.co', anonKey: 'sb_publishable_1T9ubdhnMwzvftHFyrBN9A_FnaIbPWc');
+  await Supabase.initialize(url: 'https://hepqtptadmxqdnzzutca.supabase.co', anonKey: 'sb_publishable_1T9ubdhnMwzvftHFyrBN9A_FnaIbPWc', authOptions: const FlutterAuthClientOptions(authFlowType: AuthFlowType.implicit));
   await notif.initialize(const InitializationSettings(android: AndroidInitializationSettings('@mipmap/ic_launcher')));
   final t = db.auth.currentUser?.userMetadata?['tema'];
   if (t != null) tema.value = t == 'gelap' ? ThemeMode.dark : ThemeMode.light;
@@ -57,6 +57,27 @@ class _LoginState extends State<Login> {
     }
   }
 
+  static const web = 'https://dompetku-swart.vercel.app';
+  Future<void> daftar() async {
+    if (!email.text.contains('@') || sandi.text.length < 8) return pesan(context, 'Isi email dan kata sandi minimal 8 karakter, lalu tekan Daftar.');
+    try {
+      await db.auth.signUp(email: email.text.trim(), password: sandi.text, emailRedirectTo: web);
+      if (mounted) pesan(context, 'Cek email Anda untuk konfirmasi, lalu masuk di sini.');
+    } catch (e) {
+      if (mounted) pesan(context, 'Gagal daftar: $e');
+    }
+  }
+
+  Future<void> lupa() async {
+    if (!email.text.contains('@')) return pesan(context, 'Isi email dulu, lalu tekan Lupa kata sandi.');
+    try {
+      await db.auth.resetPasswordForEmail(email.text.trim(), redirectTo: web);
+      if (mounted) pesan(context, 'Cek email. Tautannya membuka versi web untuk membuat sandi baru.');
+    } catch (e) {
+      if (mounted) pesan(context, 'Gagal mengirim: $e');
+    }
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(body: Center(child: ListView(shrinkWrap: true, padding: const EdgeInsets.all(24), children: [
     const Text('DompetKu', style: TextStyle(fontSize: 30, fontWeight: FontWeight.bold)),
@@ -65,6 +86,8 @@ class _LoginState extends State<Login> {
     TextField(controller: sandi, obscureText: true, decoration: const InputDecoration(labelText: 'Kata sandi')),
     const SizedBox(height: 20),
     FilledButton(onPressed: masuk, child: const Text('Masuk')),
+    OutlinedButton(onPressed: daftar, child: const Text('Daftar akun baru')),
+    TextButton(onPressed: lupa, child: const Text('Lupa kata sandi?')),
   ])));
 }
 
@@ -274,6 +297,70 @@ class _BerandaState extends State<Beranda> {
     ])));
   }
 
+  final kotakCari = TextEditingController();
+  String cari = '', fJenis = '', fPeriode = '', fKategori = '', fKantong = '';
+  DateTimeRange? rentang;
+  String tgl(DateTime d) => d.toIso8601String().substring(0, 10);
+
+  List<Map<String, dynamic>> get tersaring {
+    final kini = DateTime.now().toUtc().add(const Duration(hours: 7));
+    var awal = '', akhir = '9999';
+    final hari = int.tryParse(fPeriode);
+    if (hari != null) { awal = tgl(kini.subtract(Duration(days: hari - 1))); akhir = tgl(kini); }
+    if (fPeriode == 'pilih' && rentang != null) { awal = tgl(rentang!.start); akhir = tgl(rentang!.end); }
+    return t.where((x) {
+      final d = x['date'] as String;
+      return (fJenis == '' || x['type'] == fJenis) && (fKategori == '' || x['category'] == fKategori) &&
+          (fKantong == '' || x['wallet_id'] == fKantong || x['to_wallet_id'] == fKantong) &&
+          d.compareTo(awal) >= 0 && d.compareTo(akhir) <= 0 &&
+          '${x['category'] ?? 'Pindah kantong'} ${x['note'] ?? ''} ${x['source'] ?? ''} ${x['amount']}'.toLowerCase().contains(cari.toLowerCase());
+    }).toList();
+  }
+
+  Future<void> saring() async {
+    var j = fJenis, p = fPeriode, k = fKategori, d = fKantong;
+    var r = rentang;
+    final ok = await showModalBottomSheet<bool>(context: context, isScrollControlled: true, builder: (c) => StatefulBuilder(builder: (c, perbarui) {
+      Widget grup(String judul, Map<String, String> isi, String pilihan, void Function(String) ubah) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Padding(padding: const EdgeInsets.only(top: 14, bottom: 6), child: Text(judul, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold))),
+        Wrap(spacing: 8, runSpacing: 4, children: [for (final e in isi.entries) ChoiceChip(label: Text(e.value), selected: pilihan == e.key, onSelected: (_) => perbarui(() => ubah(e.key)))]),
+      ]);
+      return SafeArea(child: SizedBox(height: MediaQuery.of(c).size.height * .75, child: Column(children: [
+        const Padding(padding: EdgeInsets.all(14), child: Text('Filter transaksi', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
+        Expanded(child: ListView(padding: const EdgeInsets.symmetric(horizontal: 16), children: [
+          grup('Jenis', const {'': 'Semua', 'income': 'Pemasukan', 'expense': 'Pengeluaran', 'transfer': 'Pindah kantong'}, j, (v) => j = v),
+          grup('Tanggal', const {'': 'Semua', '7': '7 hari terakhir', '30': '30 hari terakhir', '90': '90 hari terakhir'}, p, (v) => p = v),
+          Align(alignment: Alignment.centerLeft, child: TextButton.icon(icon: const Icon(Icons.calendar_month),
+            label: Text(p == 'pilih' && r != null ? '${tgl(r!.start)} s.d. ${tgl(r!.end)}' : 'Pilih tanggal'),
+            onPressed: () async {
+              final hasil = await showDateRangePicker(context: c, firstDate: DateTime(2020), lastDate: DateTime(2100), initialDateRange: r);
+              if (hasil != null) perbarui(() { r = hasil; p = 'pilih'; });
+            })),
+          grup('Kategori', {'': 'Semua', for (final x in {...cats, ...incs}) x: x}, k, (v) => k = v),
+          grup('Kantong', {'': 'Semua', for (final x in w) x['id'] as String: x['name'] as String}, d, (v) => d = v),
+        ])),
+        Padding(padding: const EdgeInsets.all(12), child: Row(children: [
+          Expanded(child: OutlinedButton(onPressed: () => perbarui(() { j = p = k = d = ''; r = null; }), child: const Text('Hapus'))),
+          const SizedBox(width: 12),
+          Expanded(child: FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Terapkan'))),
+        ])),
+      ])));
+    }));
+    if (ok == true) setState(() { fJenis = j; fPeriode = p; fKategori = k; fKantong = d; rentang = r; });
+  }
+
+  Widget item(Map<String, dynamic> x) => ListTile(
+          title: Text(x['category'] ?? 'Pindah kantong'),
+          subtitle: Text('${x['date']}, ${nama(x['wallet_id'])}${x['to_wallet_id'] == null ? '' : ' ke ${nama(x['to_wallet_id'])}'}'),
+          trailing: Text('${x['type'] == 'income' ? '+' : x['type'] == 'expense' ? '-' : ''}${rp(x['amount'])}'),
+          onTap: () => catat(x),
+          onLongPress: () async {
+            if (await yakin(context, 'Hapus transaksi ini? Saldo akan dihitung ulang.') && await aman(x, null)) {
+              await jalankan(() => db.from('transactions').delete().eq('id', x['id']));
+            }
+          },
+        );
+
   @override
   Widget build(BuildContext context) {
     final total = w.fold<num>(0, (s, x) => s + (x['balance'] as num));
@@ -283,7 +370,7 @@ class _BerandaState extends State<Beranda> {
         IconButton(tooltip: 'Keluar', onPressed: () => db.auth.signOut(), icon: const Icon(Icons.logout)),
       ]),
       drawer: Drawer(child: SafeArea(child: Builder(builder: (d) => ListView(children: [
-        for (final (i, n) in const ['Beranda', 'Anggaran'].indexed)
+        for (final (i, n) in const ['Beranda', 'Anggaran', 'Riwayat transaksi'].indexed)
           ListTile(title: Text(n), selected: hal == i, onTap: () { setState(() => hal = i); Navigator.pop(d); }),
         ListTile(title: const Text('🌓 Mode gelap / terang'), onTap: () {
           final gelap = Theme.of(context).brightness != Brightness.dark;
@@ -303,12 +390,21 @@ class _BerandaState extends State<Beranda> {
         }),
       ])))),
       floatingActionButton: FloatingActionButton.extended(onPressed: () => catat(), label: const Text('+ Transaksi')),
-      body: RefreshIndicator(onRefresh: muat, child: ListView(padding: const EdgeInsets.fromLTRB(16, 16, 16, 90), children: hal == 1 ? [
+      body: RefreshIndicator(onRefresh: muat, child: ListView(padding: const EdgeInsets.fromLTRB(16, 16, 16, 90), children: hal == 2 ? [
+        TextField(onChanged: (v) => setState(() => cari = v), controller: kotakCari,
+          decoration: InputDecoration(prefixIcon: const Icon(Icons.search), hintText: 'Cari transaksi', border: const OutlineInputBorder(),
+            suffixIcon: IconButton(icon: const Icon(Icons.tune), tooltip: 'Filter', onPressed: saring))),
+        Padding(padding: const EdgeInsets.symmetric(vertical: 10), child: Text('${tersaring.length} transaksi${[fJenis, fPeriode, fKategori, fKantong].any((x) => x != '') ? ' (difilter)' : ''}')),
+        for (final x in tersaring) item(x),
+      ] : hal == 1 ? [
         const Text('Anggaran bulan ini (ketuk untuk mengubah)'),
         for (final k in ['', ...cats]) bar(k),
       ] : [
-        Kaca(warna: hijau, child: ListTile(textColor: Colors.white, title: const Text('Saldo Anda'), subtitle: Text('${rp(total)}\n$gajian', style: const TextStyle(fontSize: 26, fontWeight: FontWeight.bold)))),
-        for (final p in lewat) Card(child: ListTile(title: Text('⚠️ $p', style: const TextStyle(color: Colors.red)))),
+        Kaca(warna: hijau, child: ListTile(textColor: Colors.white, title: const Text('Saldo Anda'), subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(rp(total), style: const TextStyle(fontSize: 32, fontWeight: FontWeight.bold, color: Colors.white)),
+          Text(gajian, style: const TextStyle(fontSize: 14, color: Colors.white70)),
+        ]))),
+        for (final p in lewat) Kaca(child: ListTile(title: Text('⚠️ $p', style: const TextStyle(color: Colors.red)))),
         for (final x in w) Kaca(child: ListTile(title: Text(x['name']), trailing: Text(rp(x['balance']), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
           onTap: () => tambahKantong(x),
           onLongPress: () async {
@@ -319,17 +415,8 @@ class _BerandaState extends State<Beranda> {
         for (final k in cats) if (terpakai(k) > 0 || (batas[k] ?? 0) > 0) bar(k),
         const SizedBox(height: 12),
         const Text('Transaksi terbaru (ketuk untuk ubah, tahan untuk hapus)'),
-        for (final x in t.take(30)) ListTile(
-          title: Text(x['category'] ?? 'Pindah kantong'),
-          subtitle: Text('${x['date']}, ${nama(x['wallet_id'])}${x['to_wallet_id'] == null ? '' : ' ke ${nama(x['to_wallet_id'])}'}'),
-          trailing: Text('${x['type'] == 'income' ? '+' : x['type'] == 'expense' ? '-' : ''}${rp(x['amount'])}'),
-          onTap: () => catat(x),
-          onLongPress: () async {
-            if (await yakin(context, 'Hapus transaksi ini? Saldo akan dihitung ulang.') && await aman(x, null)) {
-              await jalankan(() => db.from('transactions').delete().eq('id', x['id']));
-            }
-          },
-        ),
+        for (final x in t.take(30)) item(x),
+        TextButton(onPressed: () => setState(() => hal = 2), child: const Text('Lihat semua riwayat')),
       ])),
     ));
   }
@@ -359,11 +446,11 @@ class Latar extends StatelessWidget {
   const Latar({super.key, required this.child});
   final Widget child;
   @override
-  Widget build(BuildContext context) => ColoredBox(color: Theme.of(context).colorScheme.surface, child: Stack(children: [
+  Widget build(BuildContext context) => ColoredBox(color: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF0D1411) : Theme.of(context).colorScheme.surface, child: Stack(children: [
     Positioned.fill(child: Gerak(detik: 24, isi: (v) => Stack(children: [
       for (final (i, warna) in const [Color(0xFF5EEAD4), Color(0xFF7DD3FC), Color(0xFFBEF264)].indexed)
         Align(alignment: Alignment(sin(v * 2 * pi + i * 2.1), cos(v * 4 * pi + i * 1.3)), child: Container(width: 320, height: 320,
-          decoration: BoxDecoration(shape: BoxShape.circle, gradient: RadialGradient(colors: [warna.withAlpha(110), warna.withAlpha(0)])))),
+          decoration: BoxDecoration(shape: BoxShape.circle, gradient: RadialGradient(colors: [warna.withAlpha(Theme.of(context).brightness == Brightness.dark ? 22 : 110), warna.withAlpha(0)])))),
     ]))),
     child,
   ]));
@@ -376,15 +463,15 @@ class Kaca extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final gelap = Theme.of(context).brightness == Brightness.dark;
-    final dasar = warna?.withAlpha(220) ?? Colors.white.withAlpha(gelap ? 18 : 110);
+    final dasar = warna?.withAlpha(220) ?? (gelap ? const Color(0xF21A2520) : Colors.white.withAlpha(110));
     return Padding(padding: const EdgeInsets.symmetric(vertical: 5), child: ClipRRect(borderRadius: BorderRadius.circular(22), child: BackdropFilter(
       filter: ImageFilter.blur(sigmaX: 5, sigmaY: 5),
       child: Container(
-        decoration: BoxDecoration(color: dasar, borderRadius: BorderRadius.circular(22), border: Border.all(color: Colors.white.withAlpha(gelap ? 60 : 230), width: 1.5)),
+        decoration: BoxDecoration(color: dasar, borderRadius: BorderRadius.circular(22), border: Border.all(color: Colors.white.withAlpha(gelap ? 28 : 230), width: 1.5)),
         child: Stack(children: [
           Material(type: MaterialType.transparency, child: child),
           Positioned.fill(child: IgnorePointer(child: Gerak(detik: 5, isi: (v) => Align(alignment: Alignment(-3 + 6 * v, 0), child: FractionallySizedBox(widthFactor: .3, heightFactor: 1,
-            child: DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(colors: [Colors.white.withAlpha(0), Colors.white.withAlpha(gelap ? 25 : 80), Colors.white.withAlpha(0)])))))))),
+            child: DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(colors: [Colors.white.withAlpha(0), Colors.white.withAlpha(gelap ? 10 : 80), Colors.white.withAlpha(0)])))))))),
         ]),
       ))));
   }
