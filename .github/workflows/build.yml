@@ -1,5 +1,5 @@
 name: Rakit APK
-on: [push, workflow_dispatch]
+on: [workflow_dispatch, push]
 permissions:
   contents: write
 jobs:
@@ -12,10 +12,18 @@ jobs:
       - uses: subosito/flutter-action@v2
         with: { channel: stable }
       - run: flutter create --platforms=android --org com.lutfi --project-name dompetku .
-      - name: Izin internet dan nama aplikasi
+      - name: Siapkan Android
         run: |
           f=android/app/src/main/AndroidManifest.xml
-          sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/>\n    <application|; s|android:label="dompetku"|android:label="DompetKu"|' $f
+          sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>\n    <application|; s|android:label="dompetku"|android:label="DompetKu"|' $f
+          python3 - <<'P'
+          p='android/app/build.gradle.kts'
+          s=open(p).read()
+          assert 'compileOptions {' in s
+          s=s.replace('compileOptions {','compileOptions {\n        isCoreLibraryDesugaringEnabled = true',1)
+          s+='\ndependencies { coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4") }\n'
+          open(p,'w').write(s)
+          P
       - run: flutter pub get
       - run: flutter build apk --release
       - name: Terbitkan APK
